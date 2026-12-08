@@ -639,6 +639,7 @@ jobs:
             runs/ghost-fr-14day/report.txt
             runs/ghost-agent-sft/tool-model.json
             runs/ghost-agent-sft/checkpoint.json
+            runs/ghost-agent-sft/sft_metrics.json
             runs/ghost-agent-sft/evaluation.json
             runs/ghost-agent-sft/browser-smoke-test.json
             runs/ghost-agent-sft/python-sandbox-smoke-test.json

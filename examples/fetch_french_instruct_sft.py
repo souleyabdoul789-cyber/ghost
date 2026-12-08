@@ -63,12 +63,12 @@ def main() -> None:
                 if role in {"user", "human"}:
                     pending_user = text
                 elif role in {"assistant", "gpt"} and pending_user:
-                    task = pending_user[:450]
+                    task = pending_user[:320]
                     if context:
-                        task += "\nContexte fourni : " + context[:120]
+                        task += "\nContexte fourni : " + context[:80]
                     prompt = SYSTEM + "\nT=" + task + "\nH=[]\nA="
                     completion = json.dumps(
-                        {"type": "final", "answer": text[:650]},
+                        {"type": "final", "answer": text[:420]},
                         ensure_ascii=False, separators=(",", ":")
                     )
                     digest = hashlib.sha256((prompt + "\0" + completion).encode("utf-8")).hexdigest()

@@ -106,6 +106,37 @@ def main():
         model.free()
         raise SystemExit("Le split train est vide. Ajoutez davantage d'exemples ou changez les fractions.")
 
+    # Vérifie les longueurs avant de lancer les époques : auparavant, les
+    # exemples trop longs étaient ignorés silencieusement, même si le run
+    # affichait 12 époques terminées avec zéro mise à jour des poids.
+    train_pairs = []
+    skipped_train = 0
+    for example in train_examples:
+        pair = encode_pair(tokenizer, example.prompt, example.completion, model.max_seq_len)
+        if pair is None:
+            skipped_train += 1
+        else:
+            train_pairs.append((example, pair))
+    val_pairs = []
+    skipped_validation = 0
+    for example in val_examples:
+        pair = encode_pair(tokenizer, example.prompt, example.completion, model.max_seq_len)
+        if pair is None:
+            skipped_validation += 1
+        else:
+            val_pairs.append((example, pair))
+    if len(train_pairs) < 50:
+        model.free()
+        raise SystemExit(
+            f"Trop peu d'exemples SFT entraînables : {len(train_pairs)} ; "
+            f"{skipped_train} exemples train dépassent {model.max_seq_len} tokens."
+        )
+    if not val_pairs:
+        model.free()
+        raise SystemExit(
+            f"Aucun exemple de validation n'entre dans le contexte de {model.max_seq_len} tokens."
+        )
+
     tokenizer_hash = hashlib.sha256(tokenizer_path.read_bytes()).hexdigest()
     base_hash = hashlib.sha256(model_path.read_bytes()).hexdigest()
     optimizer = nn.AdamW(model.parameters(), lr=args.learning_rate,
@@ -127,23 +158,37 @@ def main():
         global_step = int(checkpoint["global_step"])
 
     try:
-        print(f"Exemples: {report.kept_examples}; train={len(train_examples)}; validation={len(val_examples)}")
+        print(
+            f"Exemples: {report.kept_examples}; train={len(train_examples)} "
+            f"({len(train_pairs)} entraînables, {skipped_train} ignorés); "
+            f"validation={len(val_examples)} ({len(val_pairs)} entraînables, "
+            f"{skipped_validation} ignorés)"
+        )
+        epoch_metrics = []
         for epoch in range(start_epoch, args.epochs):
             started = time.monotonic()
-            shuffled = list(train_examples)
+            shuffled = list(train_pairs)
             rng.shuffle(shuffled)
             losses = []
-            for example in shuffled:
-                pair = encode_pair(tokenizer, example.prompt, example.completion, model.max_seq_len)
-                if pair is None:
-                    continue
+            for _example, pair in shuffled:
                 sequence, target_start = pair
                 losses.append(model.train_step(sequence, optimizer, target_start=target_start))
                 global_step += 1
-            val_losses = [value for example in val_examples
-                          if (value := masked_loss(model, tokenizer, example, model.max_seq_len)) is not None]
-            train_loss = sum(losses) / len(losses) if losses else None
+            val_losses = [
+                value for example, _pair in val_pairs
+                if (value := masked_loss(model, tokenizer, example, model.max_seq_len)) is not None
+            ]
+            if not losses:
+                raise SystemExit("Aucune mise à jour SFT effectuée : entraînement interrompu.")
+            train_loss = sum(losses) / len(losses)
             val_loss = sum(val_losses) / len(val_losses) if val_losses else None
+            epoch_metrics.append({
+                "epoch": epoch + 1,
+                "train_loss": train_loss,
+                "validation_loss": val_loss,
+                "optimizer_steps": len(losses),
+                "elapsed_seconds": round(time.monotonic() - started, 2),
+            })
             print(f"epoch {epoch+1}/{args.epochs} train_loss={train_loss} val_loss={val_loss} steps={len(losses)} elapsed={time.monotonic()-started:.1f}s")
             model.save(str(output / "tool-model.json"))
             atomic_json(checkpoint_path, {
@@ -153,6 +198,21 @@ def main():
                 "tokenizer_sha256": tokenizer_hash, "base_sha256": base_hash,
                 "dataset_report": report.__dict__,
             })
+        if global_step <= 0:
+            raise SystemExit("Échec SFT : global_step doit être strictement positif.")
+        atomic_json(output / "sft_metrics.json", {
+            "format": "ghost-sft-training-metrics-v1",
+            "input_examples": report.kept_examples,
+            "train_examples": len(train_examples),
+            "trainable_train_examples": len(train_pairs),
+            "skipped_train_examples": skipped_train,
+            "validation_examples": len(val_examples),
+            "trainable_validation_examples": len(val_pairs),
+            "skipped_validation_examples": skipped_validation,
+            "epochs_completed": len(epoch_metrics),
+            "global_step": global_step,
+            "epoch_metrics": epoch_metrics,
+        })
         print(f"Modèle SFT sauvegardé : {output / 'tool-model.json'}")
     finally:
         optimizer.free()
