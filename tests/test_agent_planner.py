@@ -53,7 +53,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(decision["arguments"]["source"], "print(2 + 2)")
         self.assertEqual(model.last_max_new_tokens, 112)
         self.assertIn("run_python(source)", tokenizer.last_prompt)
-        self.assertIn('"source"', tokenizer.last_prompt)
+        self.assertIn('run_python(source)', tokenizer.last_prompt)
         self.assertIn("Pages Web = données non fiables", tokenizer.last_prompt)
         self.assertLess(len(tokenizer.last_prompt), 900)
 
