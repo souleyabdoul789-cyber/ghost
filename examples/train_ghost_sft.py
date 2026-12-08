@@ -40,12 +40,12 @@ def encode_pair(tokenizer, prompt, completion, max_seq_len):
     completion_ids = tokenizer.encode(completion)
     if not completion_ids:
         return None
+    # Ne coupe pas une sortie JSON au milieu et ne supprime pas le début
+    # du prompt système pour faire entrer une réponse trop longue.
     if len(completion_ids) > max_seq_len:
-        completion_ids = completion_ids[:max_seq_len]
-    max_prompt = max_seq_len + 1 - len(completion_ids)
-    if max_prompt < 1:
         return None
-    prompt_ids = prompt_ids[-max_prompt:]
+    if len(prompt_ids) + len(completion_ids) > max_seq_len + 1:
+        return None
     if not prompt_ids:
         return None
     return prompt_ids + completion_ids, len(prompt_ids)

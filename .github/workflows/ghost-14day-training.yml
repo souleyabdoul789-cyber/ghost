@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - training/ghost-0.7.0
+      - fix/ghost-agent-tools-0.7.1
 
 permissions:
   contents: read
@@ -15,6 +16,8 @@ concurrency:
 
 jobs:
   prepare_data:
+    # La branche de réparation réutilise les artefacts sauvegardés et saute le pré-entraînement.
+    if: ${{ github.ref != 'refs/heads/fix/ghost-agent-tools-0.7.1' }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -484,6 +487,7 @@ jobs:
 
   agent_sft_and_smoke_tests:
     needs: segment_66
+    if: ${{ always() && (github.ref == 'refs/heads/fix/ghost-agent-tools-0.7.1' || needs.segment_66.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -512,6 +516,24 @@ jobs:
         with:
           name: ghost-state
           path: runs/ghost-fr-14day
+          run-id: ${{ github.ref == 'refs/heads/fix/ghost-agent-tools-0.7.1' && '45484992052' || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Download the preserved tokenizer artifact for the repair run
+        if: github.ref == 'refs/heads/fix/ghost-agent-tools-0.7.1'
+        uses: actions/download-artifact@v4
+        with:
+          name: ghost-0.7.0-final-agent-45484992052
+          path: runs/ghost-preserved-agent
+          run-id: '45484992052'
+          github-token: ${{ github.token }}
+
+      - name: Restore the matching tokenizer beside the pretrained checkpoint
+        if: github.ref == 'refs/heads/fix/ghost-agent-tools-0.7.1'
+        run: |
+          source="runs/ghost-preserved-agent/runs/ghost-fr-14day/tokenizer.json"
+          test -f "$source"
+          cp "$source" runs/ghost-fr-14day/tokenizer.json
 
       - name: Install data and browser dependencies
         run: |
@@ -524,16 +546,19 @@ jobs:
           test -f python/ghost/libghost.so
           python -c "from ghost import Tensor; t=Tensor([[1.0, 2.0]]); assert t.data == [1.0, 2.0]; t.free(); print('Ghost C engine OK')"
 
+      - name: Run agent tool-registry and planner unit tests
+        run: python -m unittest discover -s tests -p 'test_agent*.py'
+
       - name: Export final checkpoint as base model
         run: python examples/export_ghost_checkpoint.py --run-dir runs/ghost-fr-14day
 
       - name: Build examples for the actual ghost tool registry
         run: python examples/build_ghost_agent_sft.py --output data/ghost-tool-sft.jsonl
 
-      - name: Fetch 500 human-style French instruction examples
+      - name: Fetch 120 human-style French instruction examples
         run: |
           python examples/fetch_french_instruct_sft.py \
-            --max-examples 500 --seed 42 \
+            --max-examples 120 --seed 42 \
             --output data/french-instruct-sft.jsonl \
             --manifest data/french-instruct-sft.source.json
 
@@ -548,7 +573,7 @@ jobs:
           python examples/train_ghost_sft.py data/ghost-agent-sft-combined.jsonl \
             --base runs/ghost-fr-14day \
             --output runs/ghost-agent-sft \
-            --epochs 5 --learning-rate 8e-5 --weight-decay 0.01 --seed 42
+            --epochs 12 --learning-rate 6e-5 --weight-decay 0.01 --seed 42
 
       - name: Evaluate JSON action format and tool selection
         continue-on-error: true
@@ -572,7 +597,7 @@ jobs:
             --model tool-model.json \
             --tokenizer runs/ghost-fr-14day/tokenizer.json \
             --allow-domain docs.python.org \
-            --browser --max-steps 4 --timeout 90 \
+            --browser --max-steps 3 --timeout 180 --max-new-tokens 112 \
             --task "Ouvre https://docs.python.org/3/library/pathlib.html et résume le sujet de la page." \
             > runs/ghost-agent-sft/browser-smoke-test.json 2>&1
 
@@ -583,7 +608,7 @@ jobs:
             --model tool-model.json \
             --tokenizer runs/ghost-fr-14day/tokenizer.json \
             --allow-domain docs.python.org \
-            --enable-code --max-steps 4 --timeout 60 \
+            --enable-code --max-steps 3 --timeout 180 --max-new-tokens 112 \
             --task "Exécute print(2 + 2) dans le bac à sable Python et rapporte le résultat." \
             > runs/ghost-agent-sft/python-sandbox-smoke-test.json 2>&1
 
@@ -602,7 +627,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ghost-0.7.0-final-agent-${{ github.run_id }}
+          name: ghost-0.7.1-agent-${{ github.run_id }}
           if-no-files-found: warn
           retention-days: 90
           path: |
@@ -619,5 +644,6 @@ jobs:
             runs/ghost-agent-sft/python-sandbox-smoke-test.json
             runs/ghost-agent-sft/agent-acceptance.json
             data/french-instruct-sft.source.json
+            data/ghost-tool-sft.jsonl
             data/ghost-agent-sft-combined.jsonl
 

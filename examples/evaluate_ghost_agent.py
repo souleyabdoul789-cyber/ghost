@@ -11,17 +11,7 @@ sys.path.insert(0, str(ROOT / "python"))
 from ghost.agent import LLMJSONPlanner
 from ghost.llm import GPTModel
 from ghost.text import Tokenizer
-
-TOOLS = {
-    "fetch_page": "Lire une page HTTPS autorisée",
-    "search_memory": "Rechercher dans la mémoire locale",
-    "save_note": "Enregistrer une note validée",
-    "export_corpus": "Exporter le corpus mémorisé",
-    "open_page": "Ouvrir une page autorisée dans le navigateur",
-    "follow_link": "Suivre un lien de la page courante",
-    "run_python": "Exécuter du Python dans le bac à sable sans réseau",
-    "run_cpp": "Compiler du C++17 dans le bac à sable sans réseau",
-}
+from build_ghost_agent_sft import TOOLS
 
 CASES = [
     # Prompts de validation distincts des exemples SFT générés.
@@ -51,7 +41,7 @@ def main():
         raise SystemExit("tool-model.json ne contient pas de configuration valide")
     model = GPTModel(**config)
     model.load_state_dict(state)
-    planner = LLMJSONPlanner(model, tokenizer, max_new_tokens=48)
+    planner = LLMJSONPlanner(model, tokenizer, max_new_tokens=112)
     results = []
     try:
         for task, expected in CASES:

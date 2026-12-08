@@ -46,7 +46,8 @@ def main():
     parser.add_argument("--enable-code", action="store_true",
                         help="Activer run_python/run_cpp uniquement via bubblewrap sur Linux")
     parser.add_argument("--max-steps", type=int, default=5)
-    parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--timeout", type=float, default=120.0)
+    parser.add_argument("--max-new-tokens", type=int, default=112)
     parser.add_argument("--vision-onnx", type=Path)
     parser.add_argument("--vision-model", type=Path)
     parser.add_argument("--vision-feature-dim", type=int)
@@ -94,7 +95,10 @@ def main():
         print("AVERTISSEMENT : bubblewrap indisponible ; les outils de code refuseront l'exécution.")
 
     tools = create_research_tools(reader, memory, browser=browser, code_sandbox=sandbox)
-    planner = LLMJSONPlanner(model, tokenizer, vision_model=vlm)
+    planner = LLMJSONPlanner(
+        model, tokenizer, vision_model=vlm,
+        max_new_tokens=args.max_new_tokens,
+    )
     runtime = AgentRuntime(planner, tools, max_steps=args.max_steps, timeout_seconds=args.timeout)
     try:
         result = runtime.run(args.task)
